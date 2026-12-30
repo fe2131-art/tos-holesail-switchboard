@@ -1,0 +1,349 @@
+# ============================================================
+# Holesail Switchboard v2.0.8 for TOS 7 (#1141)
+# - Upstream: https://github.com/oren-z0/holesail-switchboard
+#   (AGPL-3.0; LICENSE at the v2.0.8 tag: 34,523 B, sha256
+#   0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0,
+#   the canonical AGPLv3 text. No carve-out, no commercial
+#   licence. gh API also says AGPL-3.0. Repo is public,
+#   archived: false, 1 star, last push 2026-08-07. Upstream is
+#   small (tags v2.0.7/v2.0.8 only on Hub); main is still
+#   version 2.0.8 and the 8 post-tag commits are docs/cosmetic
+#   only (SECURITY.md, Umbrel docs, Dockerfile CMD gains
+#   --no-open, package.json keywords). Maturity is low but
+#   the app is feature-complete; recorded as a reservation,
+#   not a gate failure. See
+#   research/terramaster-apps-1141.md section 2.)
+# - Image: orenz0/holesail-switchboard:v2.0.8 on Docker Hub.
+#   Measured via the Hub + registry APIs on 2026-12-30:
+#   amd64 164,664,444 B
+#   sha256:18a6618f9ebe9a7ee7e63f3ae39d0f322964f0d4b7e66d5d4c1510e5bff53b0b,
+#   arm64 164,602,435 B
+#   sha256:c0ec06b9a4c64c1d7235be3ac978d03d74f04dd914825cdbd3a863eef5b9c308;
+#   manifest index sha256:87bee9070543a0ec929289fc1d6ebe37b899350b4844d35ff1f2b38e689868ad.
+#   The version tag v2.0.8 is pinned; it is the semver max
+#   pinned tag (Hub has only 2 tags: v2.0.7, v2.0.8).
+#   No DRIFT vs the pool (20261230jc section 1). The image
+#   config (both arches) says User none (= root default),
+#   WorkingDir "/app", Entrypoint ["docker-entrypoint.sh"]
+#   (the stock node image script: argument pass-through +
+#   exec only, no user switch, no /etc writes), Cmd ["node",
+#   "dist/server.js"], ExposedPorts 3000/tcp only, Volumes
+#   none, Healthcheck none, Env NODE_ENV=production,
+#   NODE_VERSION=24.13.0. History shows no privileged /
+#   host network / docker.sock / device. The image was built
+#   2026-02-02 from the v2.0.8 tag (tag commit 2026-02-02,
+#   "bump version to 2.0.8"); the v2.0.8 Dockerfile
+#   (node:24.13-slim, EXPOSE 3000, CMD node dist/server.js)
+#   matches the image config exactly.
+# - License: AGPL-3.0 (AppSpec license_name).
+# - Single container, ELEVEN published ports: Web UI on 3160
+#   inside, 19756 on the NAS (coordinator's allocation for
+#   #1141), plus the ten fixed holesail client ports 3161-3170
+#   inside, 19757-19766 on the NAS (1:1 offset, all free in
+#   research/src/AppSpec as of 2026-12-30). The client ports
+#   are the app's core function: a holesail client listens on
+#   its fixed port and forwards LAN traffic through the P2P
+#   tunnel to the remote server, so the tunnels are unusable
+#   from the LAN unless the ports are published (Umbrel
+#   publishes all ten 1:1 as 3161:3161 ... 3170:3170).
+#   Precedent for extra mappings: Sharkord #952 publishes
+#   three mappings (web + 40000/tcp + 40000/udp); verify only
+#   checks the web port for uniqueness across apps. The
+#   x-app-meta web port is 19756, the review entry.
+#   Holesail servers the user creates listen on ports they
+#   choose at runtime; those connect OUT to the DHT (hole
+#   punching), so they need no published port -- the same
+#   shape as Deluge #1013, whose inbound peer port is not
+#   published either.
+# - P2P is self-contained, not an external service:
+#   package.json depends on holesail ^2.4.1 and the
+#   switchboard spawns holesail servers/clients in-process;
+#   no separate holesail service, no account, no API key, no
+#   central server. The "network" is the decentralized
+#   Hyperswarm DHT, the same shape as Deluge (BitTorrent
+#   tracker/DHT/peers are its core function, listed) and IPFS
+#   kubo (swarm/Bitswap/libp2p are its core function). It is
+#   NOT the C pattern of ipfs-podcasting (IPFSPodcasting.net),
+#   iris-drive (Nostr relays + FIPS services) or kollider
+#   (Lightning trading counterparties), which all depend on a
+#   specific external service. With zero configuration the
+#   dashboard serves; tunnels are created by the user with
+#   keys they supply. See research/terramaster-apps-1141.md
+#   section 3.
+# - Non-root: the image runs as root by default (no USER in
+#   the Dockerfile). This package makes it explicit with user
+#   "1000:1000" (numeric uid; no passwd entry is needed). No
+#   root_exemption is needed: root is avoided, so V1 does
+#   not apply. cap_add is not needed (3160 and 3161-3170 are
+#   unprivileged ports). HOME is /tmp (grav #1120 pattern).
+# - No default password: upstream ships with passwordHash
+#   null, so the dashboard is unauthenticated until the user
+#   sets a password (POST /api/auth/set-password, no auth
+#   required while none is set). The wrapper therefore
+#   generates a random 24-hex admin password on first start,
+#   stores it in the data folder (.admin-password, mode 600)
+#   and pre-seeds data.json with its scrypt hash (same
+#   params as src/auth.js: N=16384, r=8, p=1, maxmem 64 MiB,
+#   64-byte key, 32-byte salt), so the dashboard is
+#   authenticated from the first boot. If the database is
+#   already installed and no .admin-password record can be
+#   found, the wrapper does NOT invent a password (it would
+#   not match the existing account) and logs a WARNING
+#   instead (d9 #1140 pattern). The .lang tells the user
+#   where to find the password and to change it right after
+#   first login.
+# - JWT secret: upstream uses HSSB_JWT_SECRET or a random
+#   32-byte hex generated on EVERY start (sessions die on
+#   restart). The wrapper generates a persistent 32-byte hex
+#   secret on first start, stores it in the data folder
+#   (.jwt-secret, mode 600) and exports it, so sessions
+#   survive restarts.
+# - D18 fallback (live dir): if the TOS review lab creates
+#   appdata root-owned, uid 1000 cannot write /data and the
+#   server exits 1 (ensureDataFile returns false). The wrapper
+#   therefore touch-probes /data and, when it is not
+#   writable, redirects HSSB_DATA_FILE to a live dir under
+#   /tmp (/tmp/hssb-live/data), importing only the readable
+#   data.json, .admin-password and .jwt-secret first (cp +
+#   chmod 600 each, then chmod -R u+w to defeat the cp -a
+#   trap). On a normal install /data is writable and the
+#   fallback never fires. There is NO fail-closed case: the
+#   password hash, the password record and the JWT secret all
+#   live in the data dir itself, so even a full D18 starts on
+#   a live dir (with a WARNING and no persistence). This
+#   design differs from the Tile38 -2 / Pluton -2 / GOFF -3
+#   live-dir fallbacks (single-file JSON import + secret
+#   files only, no bulk copy), but it is still Phase C's
+#   decision point in the boot check: if the fallback itself
+#   breaks startup, redesign before submitting -- the same
+#   implementation is NOT reused unverified (Tile38/Pluton/
+#   GOFF lesson).
+# - Volumes: one mount, /data, under the TOS appdata tree.
+#   It holds data.json (servers, clients, passwordHash) plus
+#   .admin-password and .jwt-secret.
+# - No telemetry, no update check, no analytics: src/server.js
+#   and src/auth.js contain no fetch/axios/http-client calls
+#   and no version check (the only "http" hits are a comment
+#   URL and the version flag). The only outbound traffic is
+#   the holesail DHT/peer traffic the user creates by adding
+#   a server or client. The `open` package (browser opener)
+#   is only imported when the server is told to open a
+#   browser; the wrapper passes --no-open (main-branch
+#   Dockerfile adds the same flag post-v2.0.8; the v2.0.8
+#   image lacks it, so the wrapper passes it explicitly).
+# - Healthcheck: the image ships none. The compose uses the
+#   app probe (node -e fetch of http://127.0.0.1:3160/):
+#   GET / serves the dashboard index.html with no auth and no
+#   DB check. NOT /api/settings (needs auth once a password
+#   is set). Not a --version probe. wget is NOT in
+#   node:24-slim (Debian slim ships no wget by default); the
+#   healthcheck therefore uses a node -e fetch probe, and the
+#   boot check verifies node exists in the rootfs (Phase D).
+#   start_period 60s covers first start (JSON file creation
+#   + placeholder clients; no migrations); the boot check
+#   measures the real time to healthy and 60s is adjusted
+#   here if it proves wrong.
+# - read_only is NOT set (not a TOS package requirement;
+#   the app writes its state to /data by design).
+# - stop_grace_period 30s (the Node.js server stops in a
+#   few seconds; Umbrel uses 1m. The boot check measures the
+#   real shutdown time and 30s is raised here if it proves
+#   too short).
+# - Test-port override (harness only): HSSB_TEST_PORT
+#   defaults to 3160. The boot check sets it to a test
+#   port (19095). The package itself never sets it. The
+#   override works by exporting HSSB_PORT (server.js reads
+#   HSSB_PORT, default 3000); HSSB_HOST stays 0.0.0.0 and
+#   the fixed client ports stay 3161-3170 (the ten disabled
+#   placeholder clients do not bind, so they cannot clash
+#   with the host). Healthcheck probes 3160 fixed; the boot
+#   check Phase G runs the equivalent node fetch probe
+#   against the test port instead.
+# - Ports note (allocation): host 19756 (Web UI) + 19757-19766
+#   (client tunnels) are the coordinator's allocation for
+#   #1141. The 3-point port match (compose / .lang /
+#   research) is a verify gate; the extra ten mappings are
+#   compose-only and documented here.
+# ============================================================
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: orenz0/holesail-switchboard:v2.0.8
+    container_name: __APP_ID__
+    restart: unless-stopped
+    stop_grace_period: 30s
+    user: "1000:1000"
+    environment:
+      - TZ=UTC
+      - HOME=/tmp
+      - HSSB_HOST=0.0.0.0
+      - HSSB_CLIENT_HOST=0.0.0.0
+      - HSSB_FIXED_CLIENT_PORTS=3161-3170
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    ports:
+      - "19756:3160"
+      - "19757:3161"
+      - "19758:3162"
+      - "19759:3163"
+      - "19760:3164"
+      - "19761:3165"
+      - "19762:3166"
+      - "19763:3167"
+      - "19764:3168"
+      - "19765:3169"
+      - "19766:3170"
+    # Wrapper entrypoint (sh -c: the image is Debian slim, so
+    # /bin/sh (dash) exists; there is no tini in the image).
+    # It (1) touch-probes writability of /data, (2) redirects
+    # an unwritable /data to a live dir under /tmp with
+    # HSSB_DATA_FILE, importing only the readable data.json,
+    # .admin-password and .jwt-secret first, (3) generates a
+    # persistent 32-byte hex JWT secret on first start and
+    # stores it in the effective data dir (.jwt-secret, mode
+    # 600), reusing the stored value on later starts, and
+    # exports it as HSSB_JWT_SECRET, (4) generates a random
+    # 24-hex admin password on first start and stores it in
+    # the effective data dir (.admin-password, mode 600),
+    # pre-seeding data.json with its scrypt hash (same params
+    # as src/auth.js) so the dashboard is authenticated from
+    # the first boot, and refusing to invent one when the
+    # database is already installed and no password record
+    # can be found, (5) exports HSSB_PORT with the harness
+    # test port when HSSB_TEST_PORT is set (default 3160;
+    # the package itself never sets it), (6) records the
+    # effective paths in /tmp/hssb-dirs for diagnostics, and
+    # (7) then execs the stock node entrypoint
+    # (/usr/local/bin/docker-entrypoint.sh) with node
+    # dist/server.js --no-open (the v2.0.8 image's CMD lacks
+    # --no-open; without it the server tries to open a
+    # browser on start). No sed is used in the wrapper (the
+    # YAML double-quoted-scalar sed `a\` trap of 2026-12-27
+    # cannot fire). The password seeding uses a multi-line
+    # node -e script (single-quoted, double quotes inside);
+    # it stays inside the WRAPPER markers, so the boot check
+    # extracts it verbatim like the rest.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        # WRAPPER-BEGIN
+        set -eu
+        export HOME=/tmp
+        export TZ=UTC
+        WEB_PORT="${HSSB_TEST_PORT:-3160}"
+        export HSSB_PORT="$WEB_PORT"
+        export HSSB_HOST="0.0.0.0"
+        export HSSB_CLIENT_HOST="0.0.0.0"
+        export HSSB_FIXED_CLIENT_PORTS="3161-3170"
+        DATA_DIR="/data"
+        LIVE_BASE="/tmp/hssb-live"
+        probe() {
+          if touch "$1/.hssb-write-probe" 2>/dev/null; then
+            rm -f "$1/.hssb-write-probe"
+            return 0
+          else
+            return 1
+          fi
+        }
+        EFF_DATA_DIR="$DATA_DIR"
+        if probe "$DATA_DIR"; then
+          :
+        else
+          echo "[hssb-wrapper] WARNING: /data is not writable (TOS appdata root-owned?); using live dir /tmp/hssb-live/data -- data stored there will NOT survive a container recreation" >&2
+          mkdir -p "$LIVE_BASE/data"
+          for f in data.json .admin-password .jwt-secret; do
+            if [ -f "$DATA_DIR/$f" ] && [ -r "$DATA_DIR/$f" ]; then
+              cp "$DATA_DIR/$f" "$LIVE_BASE/data/$f" 2>/dev/null && chmod 600 "$LIVE_BASE/data/$f" || echo "[hssb-wrapper] WARNING: could not import $f" >&2
+            fi
+          done
+          chmod -R u+w "$LIVE_BASE/data" 2>/dev/null
+          EFF_DATA_DIR="$LIVE_BASE/data"
+        fi
+        export HSSB_DATA_FILE="$EFF_DATA_DIR/data.json"
+        if [ -f "$EFF_DATA_DIR/.jwt-secret" ]; then
+          JWT_SECRET=$(cat "$EFF_DATA_DIR/.jwt-secret" 2>/dev/null || true)
+        else
+          JWT_SECRET=""
+        fi
+        if [ -z "$JWT_SECRET" ]; then
+          JWT_SECRET=$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")
+          printf '%s' "$JWT_SECRET" > "$EFF_DATA_DIR/.jwt-secret" && chmod 600 "$EFF_DATA_DIR/.jwt-secret"
+          echo "[hssb-wrapper] generated .jwt-secret" >&2
+        fi
+        export HSSB_JWT_SECRET="$JWT_SECRET"
+        export HSSB_PW_FILE="$EFF_DATA_DIR/.admin-password"
+        export HSSB_DATA_JSON="$EFF_DATA_DIR/data.json"
+        node -e '
+        const fs = require("fs");
+        const crypto = require("crypto");
+        const pwFile = process.env.HSSB_PW_FILE;
+        const dataFile = process.env.HSSB_DATA_JSON;
+        function scryptHash(pw) {
+          const salt = crypto.randomBytes(32);
+          const key = crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+          return salt.toString("hex") + ":" + key.toString("hex") + ":16384,8,1,67108864";
+        }
+        let data = null;
+        try {
+          data = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+          if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("data.json is not an object");
+          if (!Array.isArray(data.servers)) data.servers = [];
+          if (!Array.isArray(data.clients)) data.clients = [];
+        } catch (e) {
+          if (e.code === "ENOENT") {
+            data = { servers: [], clients: [] };
+          } else {
+            console.error("[hssb-wrapper] WARNING: data.json is unreadable, backing it up and starting fresh: " + e.message);
+            try { fs.renameSync(dataFile, dataFile + ".corrupt-" + Date.now()); } catch (_) {}
+            data = { servers: [], clients: [] };
+          }
+        }
+        let pw = "";
+        try { pw = fs.readFileSync(pwFile, "utf8").trim(); } catch (e) { if (e.code !== "ENOENT") throw e; }
+        if (!pw) {
+          if (data.passwordHash) {
+            console.error("[hssb-wrapper] WARNING: data.json already has a password but no .admin-password record was found; not inventing a password (the existing account keeps its password -- set a new one from the dashboard Settings)");
+          } else {
+            pw = crypto.randomBytes(12).toString("hex");
+            fs.writeFileSync(pwFile, pw, { mode: 0o600 });
+            console.error("[hssb-wrapper] generated the first admin password (stored in " + pwFile + ", mode 600; change it after first login)");
+          }
+        }
+        if (pw && !data.passwordHash) {
+          data.passwordHash = scryptHash(pw);
+          console.error("[hssb-wrapper] stored the admin password hash in data.json");
+        }
+        fs.writeFileSync(dataFile, JSON.stringify(data, null, 2) + "\n");
+        '
+        {
+          echo "DATA_FILE=$EFF_DATA_DIR/data.json"
+          echo "ADMIN_PASSWORD_FILE=$EFF_DATA_DIR/.admin-password"
+          echo "JWT_SECRET_FILE=$EFF_DATA_DIR/.jwt-secret"
+        } > /tmp/hssb-dirs
+        # node resolves its working directory from the
+        # process cwd, but a chroot lands in / so cd
+        # explicitly (no-op in the container, required in
+        # chroot).
+        cd /app
+        exec /usr/local/bin/docker-entrypoint.sh node dist/server.js --no-open
+        # WRAPPER-END
+    # Healthcheck: the app probe (the image ships none).
+    # GET / serves the dashboard index.html with no auth and
+    # no DB check. NOT /api/settings: it needs auth once a
+    # password is set. Not a --version probe. wget is NOT in
+    # node:24-slim (Debian slim ships no wget by default);
+    # the probe is a node -e fetch instead (Phase D verifies
+    # node exists in the rootfs).
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3160/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 19756
+    protocol: http
