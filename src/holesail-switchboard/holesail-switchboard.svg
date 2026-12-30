@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- holesail-switchboard: a switchboard panel linking three peer nodes. Self-drawn, no trademark. -->
+  <rect x="6" y="10" width="52" height="44" rx="6" fill="#e8f4f8" stroke="#123a4a" stroke-width="2"/>
+  <line x1="32" y1="18" x2="18" y2="42" stroke="#2f8fa8" stroke-width="2"/>
+  <line x1="32" y1="18" x2="46" y2="42" stroke="#2f8fa8" stroke-width="2"/>
+  <line x1="18" y1="42" x2="46" y2="42" stroke="#2f8fa8" stroke-width="2"/>
+  <circle cx="32" cy="18" r="6" fill="#ff7a1a" stroke="#123a4a" stroke-width="2"/>
+  <circle cx="18" cy="42" r="6" fill="#57aec4" stroke="#123a4a" stroke-width="2"/>
+  <circle cx="46" cy="42" r="6" fill="#57aec4" stroke="#123a4a" stroke-width="2"/>
+  <circle cx="32" cy="18" r="2" fill="#ffffff"/>
+  <circle cx="18" cy="42" r="2" fill="#ffffff"/>
+  <circle cx="46" cy="42" r="2" fill="#ffffff"/>
+</svg>
